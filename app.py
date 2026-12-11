@@ -203,11 +203,18 @@ class Handler(BaseHTTPRequestHandler):
   link=x.get('nzblnk') if isinstance(x,dict) else None;validate_nzblnk(link)
   if not self.search_lock.acquire(False):return 429,{'error':'Es läuft bereits eine Suche.'}
   try:
-   self.store.write_monkey_config();before={p:p.stat().st_mtime_ns for p in self.store.output_dir.glob('*.nzb')}
-   with tempfile.TemporaryDirectory(prefix='search-',dir=self.store.data_dir) as wd:r=DIAGNOSTICS.run([self.monkey_binary,'--config',str(self.store.config_path),link],cwd=wd,timeout=SEARCH_TIMEOUT)
-   out=[p for p in self.store.output_dir.glob('*.nzb') if p not in before or p.stat().st_mtime_ns!=before[p]]
-   if r.returncode or len(out)!=1:return 422,{'error':'Keine NZB gefunden oder die Suche ist fehlgeschlagen.'}
-   return 201,{'file':out[0].name}
+   from search_fallback import previous_day_link
+   self.store.write_monkey_config()
+   for attempt in range(2):
+    before={p:p.stat().st_mtime_ns for p in self.store.output_dir.glob('*.nzb')}
+    with tempfile.TemporaryDirectory(prefix='search-',dir=self.store.data_dir) as wd:r=DIAGNOSTICS.run([self.monkey_binary,'--config',str(self.store.config_path),link],cwd=wd,timeout=SEARCH_TIMEOUT)
+    out=[p for p in self.store.output_dir.glob('*.nzb') if p not in before or p.stat().st_mtime_ns!=before[p]]
+    if r.returncode==0 and len(out)==1:return 201,{'file':out[0].name}
+    if attempt==0 and r.returncode==4 and not out:
+     link=previous_day_link(link)
+     LOGS.emit('search','Keine Treffer: einmaliger zweiter Suchlauf mit Datum einen Tag früher')
+     continue
+    return 422,{'error':'Auch am Vortag keine NZB gefunden.' if attempt and r.returncode==4 else 'Keine NZB gefunden oder die Suche ist fehlgeschlagen.'}
   except subprocess.TimeoutExpired:return 504,{'error':'Die Suche hat das Zeitlimit überschritten.'}
   finally:self.search_lock.release()
  def ui(self):

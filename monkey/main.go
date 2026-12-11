@@ -142,6 +142,9 @@ func main() {
 	} else {
 		fmt.Println()
 		Log.Error("No results found for header '%s'", args.Header)
+		if directSearchEmpty && !directSearchHadErrors {
+			exit(4) // Clean empty scan; adapter may try the preceding day once.
+		}
 		exit(1)
 	}
 }

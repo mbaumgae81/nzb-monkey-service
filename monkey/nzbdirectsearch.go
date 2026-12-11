@@ -16,6 +16,8 @@ import (
 )
 
 var directSearch *nntpDirectSearch.DirectSearch
+var directSearchEmpty bool
+var directSearchHadErrors bool
 var err error
 var startDate int64
 var endDate int64
@@ -136,10 +138,12 @@ func nzbdirectsearch(engine SearchEngine, name string) error {
 
 		nzbFiles, searchInGroupError := searchInGroup(group)
 		if searchInGroupError != nil {
+			directSearchHadErrors = true
 			Log.Error(searchInGroupError.Error())
 			continue
 		}
 		if len(nzbFiles) == 0 {
+			directSearchEmpty = true
 			Log.Warn("No result found in group '%s'", group)
 			continue
 		}
