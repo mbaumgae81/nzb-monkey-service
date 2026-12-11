@@ -14,6 +14,9 @@ class FakeSab:
         self.resumes = []
         self.lock = threading.Lock()
 
+    def available(self):
+        return True
+
     def upload(self, file_path, nzbname, category, paused, password=""):
         with self.lock:
             self.uploads.append((Path(file_path).name, nzbname, category, paused))

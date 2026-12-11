@@ -4,7 +4,7 @@ COPY libs /src/libs
 COPY monkey /src/monkey
 RUN cd /src/libs/nntp && go test -race -count=10 -run '^TestAbort' ./... \
  && cd /src/libs/nntpPool && go test -race -count=10 ./... \
- && cd /src/monkey && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -X main.appVersion=local-nntp-progress-fix1' -o /out/nzb-monkey-go .
+ && cd /src/monkey && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -X main.appVersion=local-delivery-queue-fix1' -o /out/nzb-monkey-go .
 FROM python:3.14.0-slim-bookworm
 RUN useradd --system --uid 10001 --create-home app
 COPY --from=build /out/nzb-monkey-go /usr/local/bin/nzb-monkey-go

@@ -140,7 +140,7 @@ class Handler(BaseHTTPRequestHandler):
   if p=='/api/logs':return self.send_json(200,{'lines':LOGS.tail(),'retention':'4 Dateien mit jeweils maximal 2 MiB; aktuelle 300 Zeilen'})
   if p=='/api/summary':
    summary=QUEUE.summary() if QUEUE else {'counts':{},'jobs':[],'active':[]}
-   summary['restart_allowed']=not self.search_lock.locked() and not summary['active']
+   summary['restart_allowed']=not self.search_lock.locked() and not (QUEUE and QUEUE.has_active())
    return self.send_json(200,summary)
   if p=='/api/queue':
    ident=parse_qs(urlparse(self.path).query).get('id',[''])[0]
@@ -166,7 +166,7 @@ class Handler(BaseHTTPRequestHandler):
     try:
      if QUEUE:
       with QUEUE.lock:
-       if any(j['state'] in ('searching','submitting') for j in QUEUE.list()):return self.send_json(409,{'error':'Ein Auftrag läuft. Neustart erst nach Abschluss möglich.'})
+       if QUEUE.has_active():return self.send_json(409,{'error':'Ein Auftrag läuft. Neustart erst nach Abschluss möglich.'})
        QUEUE.stopped=True;QUEUE.restart_pending=True
      self.send_json(202,{'accepted':True})
      threading.Timer(1.0,lambda:os._exit(0)).start()
@@ -174,7 +174,7 @@ class Handler(BaseHTTPRequestHandler):
     return
    if p=='/api/settings':
     if QUEUE is not None and isinstance(x,dict) and 'search_first' in x:
-     active=any(j['state'] in ('queued','searching','submitting') for j in QUEUE.list())
+     active=QUEUE.has_active(include_waiting=True)
      if active and bool(x['search_first'])!=QUEUE.search_first:return self.send_json(409,{'error':'Suchpriorität erst bei leerer Warteschlange ändern.'})
     result=self.store.save(x)
     if QUEUE is not None:QUEUE.search_first=result['search_first']

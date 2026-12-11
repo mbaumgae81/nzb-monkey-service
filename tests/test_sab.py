@@ -12,6 +12,10 @@ from sab import SabClient
 class FakeSab(BaseHTTPRequestHandler):
     calls = []
     def log_message(self, *args): pass
+    def do_GET(self):
+        body = b'{"version":"test"}'
+        self.send_response(200); self.send_header('Content-Length',str(len(body))); self.end_headers(); self.wfile.write(body)
+
     def do_POST(self):
         query = parse_qs(urlparse(self.path).query)
         body_in=self.rfile.read(int(self.headers.get('Content-Length',0)))

@@ -15,6 +15,7 @@ from pathlib import Path
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 TERMINAL = {"submitted", "failed", "needs_review"}
+DELIVERY_RETRY_SECONDS = 2 * 60 * 60
 
 
 def canonical_link(link):
@@ -39,15 +40,19 @@ class DurableQueue:
         self.batch_max_jobs = max(1, min(int(batch_max_jobs), 20))
         self.batch_seconds = max(1, min(int(batch_seconds), 60))
         self.lock = threading.RLock()
+        self.delivery_lock = threading.Lock()
         self.wake = threading.Event()
         self.stopped = False
         self.restart_pending = False
         self._initialize()
         self._recover()
+        self.delivery_worker = None
         self.worker = None
         if autostart:
             self.worker = threading.Thread(target=self._run, name="sab-queue", daemon=True)
             self.worker.start()
+            self.delivery_worker = threading.Thread(target=self._delivery_run, name="sab-delivery", daemon=True)
+            self.delivery_worker.start()
 
     def _connect(self):
         db = sqlite3.connect(self.path, timeout=10, isolation_level=None)
@@ -82,12 +87,17 @@ class DurableQueue:
                 );
                 CREATE INDEX IF NOT EXISTS queue_ready ON jobs(state, created_at);
             """)
+            columns = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
+            for name, spec in (("next_retry_at", "REAL"), ("delivery_attempts", "INTEGER NOT NULL DEFAULT 0")):
+                if name not in columns:
+                    db.execute("ALTER TABLE jobs ADD COLUMN " + name + " " + spec)
         os.chmod(self.path, 0o600)
 
     def _recover(self):
         with self._db() as db:
             now = time.time()
             db.execute("UPDATE jobs SET state='queued', updated_at=? WHERE state='searching'", (now,))
+            db.execute("UPDATE jobs SET state='delivery_pending',updated_at=? WHERE state='delivery_check'", (now,))
             db.execute("UPDATE jobs SET state='needs_review', updated_at=?, last_error=? WHERE state='submitting'",
                        (now, "SABnzbd-Annahme nach Neustart unklar; keine erneute Übertragung."))
             db.execute("UPDATE batches SET closed=1 WHERE closes_at<=?", (now,))
@@ -97,6 +107,8 @@ class DurableQueue:
         self.wake.set()
         if self.worker:
             self.worker.join(timeout=2)
+        if self.delivery_worker:
+            self.delivery_worker.join(timeout=2)
 
     def admit(self, link):
         digest = link_hash(link)
@@ -107,7 +119,7 @@ class DurableQueue:
             if row:
                 db.commit()
                 return {"id": row["id"], "state": row["state"], "accepted": True, "duplicate": True}
-            if db.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','searching','submitting')").fetchone()[0]>=200:
+            if db.execute("SELECT count(*) FROM jobs WHERE state IN ('queued','searching','submitting','delivery_check','delivery_pending','needs_review')").fetchone()[0]>=200:
                 raise ValueError('Warteschlange voll (200 Aufträge).')
             db.execute("UPDATE batches SET closed=1 WHERE closed=0 AND closes_at<=?", (now,))
             if self.search_first:
@@ -133,13 +145,16 @@ class DurableQueue:
         return {"id": ident, "state": "queued", "accepted": True, "duplicate": False}
 
     def action(self, ident, action):
-        if action not in ('delete','retry'):raise ValueError('Unbekannte Aktion.')
+        if action not in ('delete','retry','send'):raise ValueError('Unbekannte Aktion.')
         with self.lock, self._db() as db:
             db.execute('BEGIN IMMEDIATE')
             job=db.execute('SELECT * FROM jobs WHERE id=?',(ident,)).fetchone()
             if not job:raise ValueError('Auftrag nicht gefunden.')
-            if job['state'] in ('searching','submitting'):raise ValueError('Auftrag läuft: erst Abschluss abwarten.')
-            if action=='retry':
+            if job['state'] in ('searching','submitting','delivery_check'):raise ValueError('Auftrag läuft: erst Abschluss abwarten.')
+            if action=='send':
+                if job['state']!='delivery_pending':raise ValueError('Nur ausstehende NZBs können nachgesendet werden.')
+                db.execute('UPDATE jobs SET next_retry_at=0 WHERE id=?',(ident,))
+            elif action=='retry':
                 if job['state']!='failed':raise ValueError('Nur fehlgeschlagene Suchen können erneut gestartet werden. Unklare oder bereits übergebene Aufträge zuerst in SABnzbd prüfen.')
                 db.execute("UPDATE jobs SET state='queued',last_error=NULL,file_path=NULL,updated_at=? WHERE id=?",(time.time(),ident))
                 db.execute('UPDATE batches SET closed=1 WHERE id=?',(job['batch_id'],))
@@ -158,14 +173,19 @@ class DurableQueue:
     def summary(self):
         with self._db() as db:
             counts={r[0]:r[1] for r in db.execute('SELECT state,count(*) FROM jobs GROUP BY state')}
-            rows=list(db.execute('SELECT id,state,link FROM jobs ORDER BY created_at DESC LIMIT 200'))
+            rows=list(db.execute('SELECT id,state,link,next_retry_at,delivery_attempts,last_error FROM jobs ORDER BY created_at DESC LIMIT 200'))
         jobs=[]
         for row in rows:
             from urllib.parse import parse_qs
             q=parse_qs(urlsplit(row['link']).query)
             title=(q.get('t') or q.get('h') or ['Unbenannter Auftrag'])[0][:300]
-            jobs.append({'id':row['id'],'state':row['state'],'title':title})
-        return {'counts':counts,'jobs':jobs,'active':[j for j in jobs if j['state'] in ('searching','submitting')]}
+            jobs.append({'id':row['id'],'state':row['state'],'title':title, 'next_retry_at':row['next_retry_at'], 'delivery_attempts':row['delivery_attempts'], 'last_error':row['last_error']})
+        return {'counts':counts,'jobs':jobs,'active':[j for j in jobs if j['state'] in ('searching','submitting','delivery_check')]}
+
+    def has_active(self, include_waiting=False):
+        states = ('queued','searching','submitting','delivery_check','delivery_pending') if include_waiting else ('searching','submitting','delivery_check')
+        with self._db() as db:
+            return bool(db.execute('SELECT 1 FROM jobs WHERE state IN ('+','.join('?' for _ in states)+') LIMIT 1', states).fetchone())
 
     def get(self, ident):
         with self._db() as db:
@@ -228,29 +248,108 @@ class DurableQueue:
     def _process(self, job):
         LOGS.emit('queue',f'Auftrag {job["id"]}: Suche startet')
         try:
-            status, result = self.search(job["link"], job["id"])
-            if status != 201 or not isinstance(result, dict) or not result.get("file"):
-                self._set(job["id"], "failed", error="Suche fehlgeschlagen.")
+            status, result = self.search(job['link'], job['id'])
+            if status != 201 or not isinstance(result, dict) or not result.get('file'):
+                self._set(job['id'], 'failed', error='Suche fehlgeschlagen.')
             else:
-                self._set(job["id"], "submitting", file_path=result["file"])
-                self._attempt(job["id"], "upload", "started")
-                # An upload exception is deliberately not retried: SAB may have accepted it.
-                sab = self.sab_factory()
-                from urllib.parse import parse_qs
-                metadata=parse_qs(urlsplit(job['link']).query,keep_blank_values=True)
-                title=(metadata.get('t') or metadata.get('h') or ['nzb-monkey-'+job['id']])[0]
-                password=(metadata.get('p') or [''])[0]
-                nzo_ids = sab.upload(result["file"], title,
-                                      getattr(sab, "category", ""), self.search_first, password=password)
-                self._attempt(job["id"], "upload", "confirmed")
-                self._set(job["id"], "submitted", nzo_ids=nzo_ids)
+                # Retain an immutable queue-owned artifact, independent of upstream filenames.
+                import shutil
+                source = Path(result['file'])
+                artifact_dir = self.path.parent / 'delivery'
+                artifact_dir.mkdir(mode=0o700, exist_ok=True)
+                destination = artifact_dir / ('queue-'+job['id']+'.nzb')
+                temporary = destination.with_suffix('.partial')
+                with open(source, 'rb') as incoming, open(temporary, 'wb') as output:
+                    os.fchmod(output.fileno(), 0o600)
+                    shutil.copyfileobj(incoming, output)
+                    output.flush()
+                    os.fsync(output.fileno())
+                os.replace(temporary, destination)
+                directory = os.open(str(destination.parent), os.O_RDONLY)
+                try:
+                    os.fsync(directory)
+                finally:
+                    os.close(directory)
+                self._set(job['id'], 'delivery_pending', file_path=str(destination))
+                self._deliver(job['id'])
         except Exception:
-            self._attempt(job["id"], "upload", "ambiguous")
-            self._set(job["id"], "needs_review", error="SABnzbd-Annahme unklar; keine erneute Übertragung.")
+            self._set(job['id'], 'failed', error='Suche oder Speicherung der NZB fehlgeschlagen.')
         finally:
-            self._release_if_terminal(job["batch_id"])
+            self._release_if_terminal(job['batch_id'])
+
+    def _delivery_run(self):
+        # Independent from long-running searches: due deliveries are never starved.
+        while not self.stopped:
+            try:
+                with self._db() as db:
+                    ids = [r[0] for r in db.execute("SELECT id FROM jobs WHERE state='delivery_pending' AND COALESCE(next_retry_at,0)<=? ORDER BY created_at", (time.time(),))]
+                for ident in ids:
+                    if self.stopped:
+                        break
+                    self._deliver(ident)
+            except Exception:
+                LOGS.emit('sab', 'Nachsende-Prüfung fehlgeschlagen; erneute interne Prüfung folgt')
+            time.sleep(2)
+
+    def _defer_delivery(self, ident):
+        with self._db() as db:
+            db.execute("UPDATE jobs SET state='delivery_pending',next_retry_at=?,updated_at=?,last_error=? WHERE id=?",
+                       (time.time()+DELIVERY_RETRY_SECONDS, time.time(), 'SABnzbd nicht erreichbar oder NZB nicht angenommen; nächste Prüfung in zwei Stunden.', ident))
+        self._attempt(ident, 'delivery', 'deferred')
+
+    def _deliver(self, ident):
+        with self.delivery_lock:
+            self._deliver_serial(ident)
+
+    def _deliver_serial(self, ident):
+        from sab import DeliveryNotAccepted
+        from urllib.parse import parse_qs
+        with self.lock, self._db() as db:
+            if self.stopped or self.restart_pending:
+                return
+            db.execute('BEGIN IMMEDIATE')
+            job = db.execute("SELECT * FROM jobs WHERE id=? AND state='delivery_pending' AND COALESCE(next_retry_at,0)<=?", (ident, time.time())).fetchone()
+            if not job:
+                return
+            db.execute("UPDATE jobs SET state='delivery_check',delivery_attempts=delivery_attempts+1,updated_at=? WHERE id=?", (time.time(),ident))
+            db.commit()
+        uploading = False
+        try:
+            if not job['file_path'] or not Path(job['file_path']).is_file():
+                self._set(ident, 'needs_review', error='Gespeicherte NZB fehlt; keine automatische neue Suche.')
+                return
+            # No upload has started if client construction or the read-only probe fails.
+            sab = self.sab_factory()
+            sab.available()
+            metadata = parse_qs(urlsplit(job['link']).query, keep_blank_values=True)
+            title = (metadata.get('t') or metadata.get('h') or ['nzb-monkey-'+ident])[0]
+            password = (metadata.get('p') or [''])[0]
+            self._set(ident, 'submitting')
+            self._attempt(ident, 'upload', 'started')
+            uploading = True
+            ids = sab.upload(job['file_path'], title, getattr(sab,'category',''), self.search_first, password=password)
+            if not ids:
+                raise RuntimeError('Missing confirmation')
+            self._set(ident, 'submitted', nzo_ids=ids)
+            with self._db() as db:
+                db.execute('UPDATE jobs SET next_retry_at=NULL,last_error=NULL WHERE id=?',(ident,))
+            self._attempt(ident, 'upload', 'confirmed')
+        except DeliveryNotAccepted:
+            self._defer_delivery(ident)
+        except Exception:
+            if uploading:
+                self._attempt(ident, 'upload', 'ambiguous')
+                self._set(ident, 'needs_review', error='SABnzbd-Annahme unklar; gespeicherte NZB bleibt erhalten, keine automatische Wiederholung.')
+            else:
+                self._defer_delivery(ident)
+        finally:
+            self._release_if_terminal(job['batch_id'])
 
     def _release_if_terminal(self, batch_id):
+        with self.lock:
+            self._release_locked(batch_id)
+
+    def _release_locked(self, batch_id):
         if not self.search_first:
             return
         with self._db() as db:

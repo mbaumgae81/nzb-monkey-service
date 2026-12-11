@@ -6,6 +6,10 @@ from urllib.parse import urlencode, urljoin
 from urllib.request import Request, urlopen
 
 
+class DeliveryNotAccepted(RuntimeError):
+    """Explicit rejection: safe to retry, unlike an uncertain POST response."""
+
+
 class SabClient:
     def __init__(self, base_url, api_key, category=""):
         self.base_url = base_url.rstrip("/") + "/"
@@ -15,6 +19,18 @@ class SabClient:
     def _url(self, parameters):
         parameters = {**parameters, "apikey": self.api_key, "output": "json"}
         return urljoin(self.base_url, "api?" + urlencode(parameters))
+
+    def available(self):
+        from urllib.error import HTTPError
+        try:
+            with urlopen(Request(self._url({"mode": "version"})), timeout=10) as response:
+                payload = json.loads(response.read())
+        except HTTPError as error:
+            error.close()
+            raise RuntimeError('SABnzbd-Verfügbarkeit nicht bestätigt.') from None
+        if not isinstance(payload, dict) or not payload.get('version'):
+            raise RuntimeError('SABnzbd-Verfügbarkeit nicht bestätigt.')
+        return True
 
     def upload(self, file_path, nzbname, category, paused, password=""):
         boundary = "----nzb-monkey-" + uuid.uuid4().hex
@@ -41,7 +57,7 @@ class SabClient:
         with urlopen(request, timeout=30) as response:
             payload = json.loads(response.read())
         if not payload.get("status"):
-            raise RuntimeError("SABnzbd hat die NZB nicht bestätigt.")
+            raise DeliveryNotAccepted("SABnzbd hat die NZB abgelehnt.")
         ids = payload.get("nzo_ids") or ([payload["nzo_id"]] if payload.get("nzo_id") else [])
         if not ids:
             raise RuntimeError("SABnzbd lieferte keine Job-ID.")
