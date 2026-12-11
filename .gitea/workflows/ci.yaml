@@ -1,0 +1,17 @@
+name: Test and build
+on:
+  push:
+    branches: [main]
+  pull_request:
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Python syntax
+        run: python3 -m compileall -q app.py diagnostics.py jobs.py queue_store.py sab.py service_logs.py dashboard_ui.py queue_ui.py logs_ui.py
+      - name: Container build including Go race regression tests
+        run: docker build -t nzb-monkey-service:ci .
+# Production deployment remains an explicit operations action, never automatic.
