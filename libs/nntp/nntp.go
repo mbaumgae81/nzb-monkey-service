@@ -369,7 +369,9 @@ type MessageOverview struct {
 
 // Overview returns overviews of all messages in the current group with message number between
 // begin and end, inclusive.
-func (c *Conn) Overview(begin, end int) ([]MessageOverview, error) {
+func (c *Conn) Overview(begin, end int) (result []MessageOverview, err error) {
+ progressRequests.Add(1)
+ defer func(){if err!=nil {progressErrors.Add(1)} else {progressBlocks.Add(1);progressArticles.Add(uint64(len(result)))}}()
 	if code, _, err := c.cmd(224, "OVER %d-%d", begin, end); err != nil {
 		// if error is "500 Unknown Command" (correct response according to RFC 3977), or
 		// if error is "400 Unrecognized command" or (wrong response sent by newshositng, eweka, tweaknews and maybe others...)
@@ -388,7 +390,7 @@ func (c *Conn) Overview(begin, end int) ([]MessageOverview, error) {
 		return nil, err
 	}
 
-	result := make([]MessageOverview, 0, len(lines))
+	result = make([]MessageOverview, 0, len(lines))
 	for _, line := range lines {
 		overview, err := ParseOverviewLine(line)
 		if err != nil {

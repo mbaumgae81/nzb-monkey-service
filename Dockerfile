@@ -4,11 +4,11 @@ COPY libs /src/libs
 COPY monkey /src/monkey
 RUN cd /src/libs/nntp && go test -race -count=10 -run '^TestAbort' ./... \
  && cd /src/libs/nntpPool && go test -race -count=10 ./... \
- && cd /src/monkey && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -X main.appVersion=local-nntp-abort-fix1' -o /out/nzb-monkey-go .
+ && cd /src/monkey && CGO_ENABLED=0 go build -trimpath -ldflags='-s -w -X main.appVersion=local-nntp-progress-fix1' -o /out/nzb-monkey-go .
 FROM python:3.14.0-slim-bookworm
 RUN useradd --system --uid 10001 --create-home app
 COPY --from=build /out/nzb-monkey-go /usr/local/bin/nzb-monkey-go
-COPY app.py diagnostics.py jobs.py queue_store.py sab.py queue_ui.py dashboard_ui.py service_logs.py logs_ui.py /app/
+COPY app.py diagnostics.py progress.py jobs.py queue_store.py sab.py queue_ui.py dashboard_ui.py service_logs.py logs_ui.py /app/
 COPY entrypoint.sh /usr/local/bin/entrypoint
 RUN chmod 755 /usr/local/bin/entrypoint && mkdir /data && chown app:app /app /data && chmod 700 /data
 ENV DATA_DIR=/data PORT=8080 PYTHONDONTWRITEBYTECODE=1
