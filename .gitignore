@@ -1,0 +1,12 @@
+data/
+__pycache__/
+*.pyc
+*.log
+.env
+*.pre-*
+*.sqlite3*
+check_metadata.py
+probe_failure.py
+secure_proxy.py
+monkey/.git
+libs/*/.git

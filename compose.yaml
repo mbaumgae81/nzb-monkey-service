@@ -1,0 +1,11 @@
+services:
+  nzb-monkey:
+    build:
+      context: .
+      args:
+        NZB_MONKEY_COMMIT: 149551416b1c7f87f3a7d456ba33dcaf71072f47
+    ports:
+      - "127.0.0.1:8080:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

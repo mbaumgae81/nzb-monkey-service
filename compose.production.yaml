@@ -1,0 +1,15 @@
+services:
+  nzb-monkey:
+    build: .
+    container_name: nzb-monkey
+    ports:
+      - "192.168.178.240:8786:8080"
+    volumes:
+      - ./data:/data
+    restart: unless-stopped
+    labels:
+      deploy.domain: nzb-monkey.baumgaertner.dev
+      deploy.port: "8786"
+      deploy.name: NZB Monkey
+      deploy.group: Home Services
+      deploy.icon: mdi-file-search

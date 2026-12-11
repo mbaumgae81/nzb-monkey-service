@@ -1,0 +1,8 @@
+.git
+**/.git
+**/__pycache__
+data
+*.pre-*
+check_metadata.py
+probe_failure.py
+secure_proxy.py
