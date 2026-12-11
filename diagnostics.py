@@ -22,7 +22,7 @@ class Diagnostics:
     chunk=os.read(pipe.fileno(),4096)
     if not chunk:break
     decoded=decoder.decode(chunk).replace('\r','\n');pending+=decoded
-    parts=pending.split('\n');pending=parts.pop()
+    parts=pending.split('\n');pending=parts.pop();classification=[]
     for line in parts:
      if line.startswith('MONKEY_PROGRESS '):
       try:
@@ -30,14 +30,15 @@ class Diagnostics:
        if isinstance(sample,dict):
         with self.lock:self.progress.update(sample)
       except (ValueError,TypeError):pass
-     elif line.strip():LOGS.emit('monkey',line,secret_values)
+     elif line.strip():LOGS.emit('monkey',line,secret_values);classification.append(line)
     if len(pending)>8192:LOGS.emit('monkey','[überlange Ausgabezeile ausgelassen]');pending=''
-    text=decoded.lower()
-    with self.lock:
-     self.total+=1
-     for needle,message in patterns:
-      if needle in text:
-       if not self.lines or self.lines[-1]['message']!=message:self.lines.append({'seconds':int(time.monotonic()-self.started),'message':message})
+    text='\n'.join(classification).lower()
+    if text.strip():
+     with self.lock:
+      self.total+=1
+      for needle,message in patterns:
+       if needle in text:
+        if not self.lines or self.lines[-1]['message']!=message:self.lines.append({'seconds':int(time.monotonic()-self.started),'message':message})
   finally:
    if pending.strip():LOGS.emit('monkey',pending,secret_values)
    pipe.close()

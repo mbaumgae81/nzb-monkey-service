@@ -6,6 +6,10 @@ class Progress:
  def update(self,x):
   if x.get('phase') not in ('connecting','boundaries','headers','result'):return
   if any(not isinstance(x.get(k),int) or isinstance(x[k],bool) or x[k]<0 for k in ('blocks','articles','errors','requests')):return
+  for k in ('lines_read','bytes_read'):
+   if k in x and (not isinstance(x[k],int) or isinstance(x[k],bool) or x[k]<0):return
+  x=dict(x)
+  if x.get('phase') in ('headers','result') and isinstance(x.get('lines_read'),int):x['articles']=max(x['articles'],x['lines_read'])
   now=time.monotonic();old=self.sample
   if old is None or x['blocks']>old['blocks'] or x['articles']>old['articles']:
    self.last_success=now
