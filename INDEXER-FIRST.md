@@ -1,0 +1,11 @@
+# Konfigurierbare freie Indexer vor NNTP
+
+Unter Konfiguration → Suchreihenfolge steht die Option „Zuerst freie Indexer, danach direkte NNTP-Suche“. NZBIndex, NZBKing und Binsearch lassen sich einzeln wählen. Die UI verwendet diese feste Reihenfolge. Easynews wird nicht eingeschaltet, da ein eigener Zugang erforderlich wäre. Es werden nur die eingebauten Monkey-Suchadapter verwendet; dies ist keine allgemeine Newznab-Anbindung.
+
+Die Einstellungen `indexer_first` (Boolean) und `free_indexers` (Liste erlaubter eindeutiger Namen) werden serverseitig validiert und privat gespeichert. Leere Auswahl bei aktivierter Option wird abgelehnt. Alte Installationen bleiben standardmäßig bei reiner Direktsuche; erst Aktivieren und Speichern schaltet die vorgeschalteten Abfragen ein. Einstellungen gelten ab dem nächsten Suchauftrag, nicht mitten in einem laufenden Scan.
+
+Für jeden ausgewählten Indexer startet ein eigener Monkey-Prozess mit genau diesem aktiven Suchadapter, direkter Suche deaktiviert und einer privaten temporären INI. Jeder Indexer hat maximal 60 Sekunden einschließlich Ergebniserzeugung. Ein bestätigter erfolgreicher Prozess mit genau einer neu erzeugten/geänderten NZB beendet die Suche sofort. Leeres Ergebnis, Exit-Fehler, fehlende/mehrdeutige Ausgabe oder Timeout führen zum nächsten Indexer; danach wird auf die bisherige NNTP-Suche zurückgefallen. Nur ein regulär leeres direktes Ergebnis löst wie bisher den einmaligen Vortag-Lauf aus. Indexer werden nicht nochmals für den Vortag abgefragt.
+
+Jede tatsächliche Indexer-Abfrage erhält einen Parameter-Snapshot mit `kind=indexer`, `engine`, realer INI und 60-Sekunden-Limit. `search_window` ist dort null, weil die Indexersuche nach Header keine NNTP-Zeitfenster-Suche ist. Logs zeigen den aktiven Suchweg ohne vollständigen Link/Passwort. Suchdauer umfasst Indexer und eventuelle direkte Läufe gemeinsam; die SABnzbd-Übergabe und Nachsende-Queue bleiben unverändert.
+
+Die öffentliche Erreichbarkeit und Parserkompatibilität der Anbieter können sich ändern. Die Tests verifizieren mit isolierten Mock-Prozessen Treffer-Abbruch, Fehler/Timeout-Fallback, Vortag, Settings und Snapshots; sie beweisen keine reale Trefferverfügbarkeit bei diesen Anbietern.
