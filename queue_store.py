@@ -49,6 +49,10 @@ class DurableQueue:
         self.delivery_worker = None
         self.worker = None
         if autostart:
+            self.start()
+
+    def start(self):
+        if self.worker is None:
             self.worker = threading.Thread(target=self._run, name="sab-queue", daemon=True)
             self.worker.start()
             self.delivery_worker = threading.Thread(target=self._delivery_run, name="sab-delivery", daemon=True)
@@ -84,6 +88,10 @@ class DurableQueue:
                 CREATE TABLE IF NOT EXISTS attempts (
                   id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL, kind TEXT NOT NULL,
                   created_at REAL NOT NULL, outcome TEXT NOT NULL, detail TEXT
+                );
+                CREATE TABLE IF NOT EXISTS search_runs (
+                  id INTEGER PRIMARY KEY AUTOINCREMENT, job_id TEXT NOT NULL,
+                  recorded_at REAL NOT NULL, parameters TEXT NOT NULL
                 );
                 CREATE INDEX IF NOT EXISTS queue_ready ON jobs(state, created_at);
             """)
@@ -163,6 +171,7 @@ class DurableQueue:
                     ids=json.loads(job['nzo_ids'] or '[]')
                     for nzo in ids:
                         if not db.execute("SELECT 1 FROM attempts WHERE job_id=? AND kind='resume' AND outcome='confirmed' AND detail=?",(ident,nzo)).fetchone():raise ValueError('SABnzbd-Freigabe noch offen; Eintrag noch nicht löschen.')
+                db.execute('DELETE FROM search_runs WHERE job_id=?',(ident,))
                 db.execute('DELETE FROM attempts WHERE job_id=?',(ident,))
                 db.execute('DELETE FROM jobs WHERE id=?',(ident,))
             db.commit()
@@ -176,6 +185,16 @@ class DurableQueue:
         return {'search_started_at': start, 'search_finished_at': end,
                 'search_duration_seconds': max(0, int((end if end is not None else time.time())-start)) if start is not None else None}
 
+    def record_parameters(self, ident, parameters):
+        with self._db() as db:
+            db.execute('INSERT INTO search_runs(job_id,recorded_at,parameters) VALUES(?,?,?)',
+                       (ident,time.time(),json.dumps(parameters,ensure_ascii=False)))
+
+    def parameter_history(self, ident):
+        with self._db() as db:
+            return [{'recorded_at':r['recorded_at'], **json.loads(r['parameters'])} for r in db.execute(
+                'SELECT recorded_at,parameters FROM search_runs WHERE job_id=? ORDER BY id',(ident,))]
+
     def summary(self):
         with self._db() as db:
             counts={r[0]:r[1] for r in db.execute('SELECT state,count(*) FROM jobs GROUP BY state')}
@@ -185,7 +204,7 @@ class DurableQueue:
             from urllib.parse import parse_qs
             q=parse_qs(urlsplit(row['link']).query)
             title=(q.get('t') or q.get('h') or ['Unbenannter Auftrag'])[0][:300]
-            jobs.append({'id':row['id'],'state':row['state'],'title':title, 'next_retry_at':row['next_retry_at'], 'delivery_attempts':row['delivery_attempts'], 'last_error':row['last_error'], **self._timing(row)})
+            jobs.append({'id':row['id'],'state':row['state'],'title':title, 'next_retry_at':row['next_retry_at'], 'delivery_attempts':row['delivery_attempts'], 'last_error':row['last_error'], **self._timing(row), 'search_parameters':self.parameter_history(row['id'])})
         return {'counts':counts,'jobs':jobs,'active':[j for j in jobs if j['state'] in ('searching','submitting','delivery_check')]}
 
     def has_active(self, include_waiting=False):

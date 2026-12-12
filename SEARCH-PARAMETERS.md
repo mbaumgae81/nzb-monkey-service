@@ -1,0 +1,9 @@
+# Suchparameter pro Auftrag
+
+Vor jedem tatsächlichen Monkey-Aufruf werden dessen NZBLNK-Felder h/g/d/t, das Vorhandensein eines Extraktionspassworts, die explizit übergebene generierte INI-Konfiguration (alle Abschnitte mit geschützten Zugangsfeldern), Zeitlimit, Laufnummer und berechnetes Suchfenster gespeichert. Der Vortag-Lauf bekommt einen eigenen Snapshot mit seinem tatsächlichen Datum. Host/Port/TLS, Verbindungen, Rück-/Vorwärtsstunden, Schrittweite, NNTP-Timeouts, Wiederholungen und NZB-Prüfparameter sind dadurch historisch nachvollziehbar und unabhängig von späteren Einstellungsänderungen.
+
+Die SQLite-Tabelle search_runs bleibt mit dem Auftrag erhalten, auch bei erneutem Suchstart. Löschen des Auftrags entfernt seine Snapshots. Die authentifizierte Zusammenfassung liefert search_parameters; die Statusansicht zeigt diese unter „Suchparameter“ aufklappbar. Die Ansicht bleibt beim automatischen Aktualisieren aufgeklappt. Ältere Aufträge ohne Aufzeichnung werden entsprechend bezeichnet, niemals mit heutigen Einstellungen nachträglich ausgefüllt.
+
+Kein Roh-Kommando, kein vollständiger NZBLNK, keine Passwort-/Token-/API-Key-Werte und keine NNTP-Benutzernamen werden in die Parametersnapshots übernommen. NZBLNK-Parameter außerhalb h/g/d/t werden nicht öffentlich gespiegelt. Das Extraktionspasswort bleibt ausschließlich im bereits privat gespeicherten ursprünglichen Queue-Link für die Weiterleitung erhalten. Snapshots enthalten die explizite INI, nicht sämtliche unausgesprochenen Defaults der Go-Bibliotheken. Datum ohne Uhrzeit verwendet wie Monkey die Container-Zeitzone; berechnete Fenster werden in UTC gespeichert.
+
+Neue Snapshots beginnen erst nach Aktivierung der neuen Version bei einem neuen Suchlauf. Eine bereits laufende alte Suche kann nicht nachträglich exakt rekonstruiert werden. Vor Produktivwechsel auf laufende Suche/Übertragung prüfen; keinen Job ohne ausdrückliche Freigabe abbrechen.

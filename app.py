@@ -198,7 +198,7 @@ class Handler(BaseHTTPRequestHandler):
  def search(self,x):
   status,result=self.execute_search(x)
   return self.send_json(status,result)
- def execute_search(self,x):
+ def execute_search(self,x,record_parameters=None):
   if self.store is None:raise ValueError('Konfiguration fehlt.')
   link=x.get('nzblnk') if isinstance(x,dict) else None;validate_nzblnk(link)
   if not self.search_lock.acquire(False):return 429,{'error':'Es läuft bereits eine Suche.'}
@@ -206,6 +206,9 @@ class Handler(BaseHTTPRequestHandler):
    from search_fallback import previous_day_link
    self.store.write_monkey_config()
    for attempt in range(2):
+    if record_parameters:
+     from parameter_snapshot import snapshot
+     record_parameters(snapshot(link,self.store.config_path.read_text(),SEARCH_TIMEOUT,attempt+1))
     before={p:p.stat().st_mtime_ns for p in self.store.output_dir.glob('*.nzb')}
     with tempfile.TemporaryDirectory(prefix='search-',dir=self.store.data_dir) as wd:r=DIAGNOSTICS.run([self.monkey_binary,'--config',str(self.store.config_path),link],cwd=wd,timeout=SEARCH_TIMEOUT)
     out=[p for p in self.store.output_dir.glob('*.nzb') if p not in before or p.stat().st_mtime_ns!=before[p]]
@@ -245,11 +248,14 @@ def main():
  global QUEUE
  def queue_search(link,job_id):
   runner=object.__new__(Handler)
-  status,result=runner.execute_search({'nzblnk':link})
+  queue=QUEUE
+  if queue is None:raise RuntimeError('Warteschlange noch nicht initialisiert.')
+  status,result=runner.execute_search({'nzblnk':link},record_parameters=lambda parameters:queue.record_parameters(job_id,parameters))
   if status==201:result={'file':str(s.output_dir/result['file'])}
   return status,result
  def sab_factory():
   url,key,category,_=s.sab_config();return SabClient(url,key,category)
- QUEUE=DurableQueue(s.data_dir/'queue.sqlite3',queue_search,sab_factory,search_first=s.public().get('search_first',False))
+ QUEUE=DurableQueue(s.data_dir/'queue.sqlite3',queue_search,sab_factory,search_first=s.public().get('search_first',False),autostart=False)
+ QUEUE.start()
  ThreadingHTTPServer(('0.0.0.0',x.port),Handler).serve_forever()
 if __name__=='__main__':main()
