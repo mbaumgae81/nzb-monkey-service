@@ -49,7 +49,8 @@ class SabClient:
         with open(file_path, "rb") as nzb:
             part("nzbfile", nzb.read(), "upload.nzb")
         part('password',password)
-        part('nzbname',nzbname)
+        # nzbname is supplied only in the query. CherryPy merges duplicate
+        # query/body fields into a list, which SAB's filename parser rejects.
         data.extend(("--" + boundary + "--\r\n").encode())
         request = Request(self._url({"mode": "addfile", "nzbname": nzbname, "cat": category, "priority": -2 if paused else 0}),
                           data=bytes(data), method="POST",

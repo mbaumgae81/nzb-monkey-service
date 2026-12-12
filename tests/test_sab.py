@@ -19,6 +19,7 @@ class FakeSab(BaseHTTPRequestHandler):
     def do_POST(self):
         query = parse_qs(urlparse(self.path).query)
         body_in=self.rfile.read(int(self.headers.get('Content-Length',0)))
+        query['_name_occurrences']=[str(len(query.get('nzbname',[]))+body_in.count(b'name="nzbname"'))]
         query['_has_password']=[str(b'name="password"\r\n\r\ntest-extraction-secret\r\n' in body_in)]
         type(self).calls.append(query)
         payload = {"status": True, "nzo_ids": ["SABnzbd_nzo_test"]} if query.get("mode") == ["addfile"] else {"status": True}
@@ -36,6 +37,7 @@ class SabClientTests(unittest.TestCase):
                 client = SabClient("http://127.0.0.1:%d" % server.server_port, "not-a-real-key", "films")
                 self.assertEqual(client.upload(nzb, "nzb-monkey-marker", "films", True, password="test-extraction-secret"), ["SABnzbd_nzo_test"])
                 client.resume("SABnzbd_nzo_test")
+            self.assertEqual(FakeSab.calls[0]['_name_occurrences'],['1'])
             self.assertEqual(FakeSab.calls[0]['_has_password'],['True'])
             self.assertEqual(FakeSab.calls[0]["priority"], ["-2"])
             self.assertEqual(FakeSab.calls[0]["nzbname"], ["nzb-monkey-marker"])
