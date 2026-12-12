@@ -88,7 +88,7 @@ class DurableQueue:
                 CREATE INDEX IF NOT EXISTS queue_ready ON jobs(state, created_at);
             """)
             columns = {r[1] for r in db.execute("PRAGMA table_info(jobs)")}
-            for name, spec in (("next_retry_at", "REAL"), ("delivery_attempts", "INTEGER NOT NULL DEFAULT 0")):
+            for name, spec in (("next_retry_at", "REAL"), ("delivery_attempts", "INTEGER NOT NULL DEFAULT 0"), ("search_started_at", "REAL"), ("search_finished_at", "REAL")):
                 if name not in columns:
                     db.execute("ALTER TABLE jobs ADD COLUMN " + name + " " + spec)
         os.chmod(self.path, 0o600)
@@ -96,7 +96,7 @@ class DurableQueue:
     def _recover(self):
         with self._db() as db:
             now = time.time()
-            db.execute("UPDATE jobs SET state='queued', updated_at=? WHERE state='searching'", (now,))
+            db.execute("UPDATE jobs SET state='queued', search_started_at=NULL, search_finished_at=NULL, updated_at=? WHERE state='searching'", (now,))
             db.execute("UPDATE jobs SET state='delivery_pending',updated_at=? WHERE state='delivery_check'", (now,))
             db.execute("UPDATE jobs SET state='needs_review', updated_at=?, last_error=? WHERE state='submitting'",
                        (now, "SABnzbd-Annahme nach Neustart unklar; keine erneute Übertragung."))
@@ -156,7 +156,7 @@ class DurableQueue:
                 db.execute('UPDATE jobs SET next_retry_at=0 WHERE id=?',(ident,))
             elif action=='retry':
                 if job['state']!='failed':raise ValueError('Nur fehlgeschlagene Suchen können erneut gestartet werden. Unklare oder bereits übergebene Aufträge zuerst in SABnzbd prüfen.')
-                db.execute("UPDATE jobs SET state='queued',last_error=NULL,file_path=NULL,updated_at=? WHERE id=?",(time.time(),ident))
+                db.execute("UPDATE jobs SET state='queued',last_error=NULL,file_path=NULL,search_started_at=NULL,search_finished_at=NULL,updated_at=? WHERE id=?",(time.time(),ident))
                 db.execute('UPDATE batches SET closed=1 WHERE id=?',(job['batch_id'],))
             else:
                 if job['state']=='submitted' and self.search_first:
@@ -170,16 +170,22 @@ class DurableQueue:
         self.wake.set()
         return {'id':ident,'action':action,'accepted':True}
 
+    @staticmethod
+    def _timing(row):
+        start, end = row['search_started_at'], row['search_finished_at']
+        return {'search_started_at': start, 'search_finished_at': end,
+                'search_duration_seconds': max(0, int((end if end is not None else time.time())-start)) if start is not None else None}
+
     def summary(self):
         with self._db() as db:
             counts={r[0]:r[1] for r in db.execute('SELECT state,count(*) FROM jobs GROUP BY state')}
-            rows=list(db.execute('SELECT id,state,link,next_retry_at,delivery_attempts,last_error FROM jobs ORDER BY created_at DESC LIMIT 200'))
+            rows=list(db.execute('SELECT id,state,link,next_retry_at,delivery_attempts,last_error,search_started_at,search_finished_at FROM jobs ORDER BY created_at DESC LIMIT 200'))
         jobs=[]
         for row in rows:
             from urllib.parse import parse_qs
             q=parse_qs(urlsplit(row['link']).query)
             title=(q.get('t') or q.get('h') or ['Unbenannter Auftrag'])[0][:300]
-            jobs.append({'id':row['id'],'state':row['state'],'title':title, 'next_retry_at':row['next_retry_at'], 'delivery_attempts':row['delivery_attempts'], 'last_error':row['last_error']})
+            jobs.append({'id':row['id'],'state':row['state'],'title':title, 'next_retry_at':row['next_retry_at'], 'delivery_attempts':row['delivery_attempts'], 'last_error':row['last_error'], **self._timing(row)})
         return {'counts':counts,'jobs':jobs,'active':[j for j in jobs if j['state'] in ('searching','submitting','delivery_check')]}
 
     def has_active(self, include_waiting=False):
@@ -189,15 +195,15 @@ class DurableQueue:
 
     def get(self, ident):
         with self._db() as db:
-            row = db.execute("SELECT id,state,batch_id,created_at,updated_at FROM jobs WHERE id=?", (ident,)).fetchone()
-        return dict(row) if row else None
+            row = db.execute("SELECT id,state,batch_id,created_at,updated_at,search_started_at,search_finished_at FROM jobs WHERE id=?", (ident,)).fetchone()
+        return {**dict(row), **self._timing(row)} if row else None
 
     def list(self, ident=None):
         if ident:
             item = self.get(ident)
             return [item] if item else []
         with self._db() as db:
-            return [dict(row) for row in db.execute("SELECT id,state,batch_id,created_at,updated_at FROM jobs ORDER BY created_at DESC LIMIT 100")]
+            return [{**dict(row), **self._timing(row)} for row in db.execute("SELECT id,state,batch_id,created_at,updated_at,search_started_at,search_finished_at FROM jobs ORDER BY created_at DESC LIMIT 100")]
 
     def release_attempts(self, ident):
         with self._db() as db:
@@ -214,7 +220,7 @@ class DurableQueue:
             row = db.execute("""SELECT j.* FROM jobs j JOIN batches b ON b.id=j.batch_id
                               WHERE j.state='queued' AND b.closed=1 ORDER BY j.created_at LIMIT 1""").fetchone()
             if row:
-                db.execute("UPDATE jobs SET state='searching',updated_at=? WHERE id=?", (now, row["id"]))
+                db.execute("UPDATE jobs SET state='searching',updated_at=?,search_started_at=?,search_finished_at=NULL WHERE id=?", (now, now, row["id"]))
                 return dict(row)
         return None
 
@@ -248,7 +254,11 @@ class DurableQueue:
     def _process(self, job):
         LOGS.emit('queue',f'Auftrag {job["id"]}: Suche startet')
         try:
-            status, result = self.search(job['link'], job['id'])
+            try:
+                status, result = self.search(job['link'], job['id'])
+            finally:
+                with self._db() as db:
+                    db.execute('UPDATE jobs SET search_finished_at=? WHERE id=?',(time.time(),job['id']))
             if status != 201 or not isinstance(result, dict) or not result.get('file'):
                 self._set(job['id'], 'failed', error='Suche fehlgeschlagen.')
             else:
