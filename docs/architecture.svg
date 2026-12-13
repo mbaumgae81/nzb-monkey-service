@@ -1,0 +1,58 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<svg xmlns="http://www.w3.org/2000/svg" width="1600" height="1110" viewBox="0 0 1600 1110" role="img" aria-labelledby="title desc">
+  <title id="title">NZB Monkey Service architecture</title>
+  <desc id="desc">UML-inspired component diagram showing browser extension modes, durable queue processing, optional indexer-first search, NNTP directsearch, SABnzbd delivery, Web UI, and distinct build-time Go source relationships.</desc>
+  <defs>
+    <linearGradient id="bg" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#08111f"/><stop offset="1" stop-color="#111b31"/></linearGradient>
+    <filter id="shadow" x="-10%" y="-10%" width="120%" height="120%"><feDropShadow dx="0" dy="5" stdDeviation="6" flood-color="#000" flood-opacity=".28"/></filter>
+    <marker id="arrow" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto-start-reverse"><path d="M 0 0 L 10 5 L 0 10 z" fill="#a8bbd5"/></marker>
+    <marker id="arrowPurple" viewBox="0 0 10 10" refX="8" refY="5" markerWidth="7" markerHeight="7" orient="auto"><path d="M 0 0 L 10 5 L 0 10 z" fill="#c4b5fd"/></marker>
+    <style>
+      .title{font:700 30px system-ui,sans-serif;fill:#f8fbff}.sub{font:15px system-ui,sans-serif;fill:#a8bbd5}.pkg{fill:#101b30;stroke:#334966;stroke-width:1.4}.pkgTitle{font:700 16px system-ui,sans-serif;fill:#dbeafe}.card{fill:#152640;stroke:#61dafb;stroke-width:1.5}.cardGreen{fill:#123629;stroke:#5ee6a8;stroke-width:1.5}.cardGold{fill:#3b2d13;stroke:#f8b84e;stroke-width:1.5}.cardPurple{fill:#2c2150;stroke:#c4b5fd;stroke-width:1.5}.cardMuted{fill:#1a2942;stroke:#8296b5;stroke-width:1.4}.h{font:700 16px system-ui,sans-serif;fill:#f5f9ff}.t{font:13px system-ui,sans-serif;fill:#c7d5e9}.small{font:12px system-ui,sans-serif;fill:#a8bbd5}.label{font:12px system-ui,sans-serif;fill:#d9e6f7}.flow{fill:none;stroke:#a8bbd5;stroke-width:2;marker-end:url(#arrow)}.build{fill:none;stroke:#c4b5fd;stroke-width:2;stroke-dasharray:8 6;marker-end:url(#arrowPurple)}.note{fill:#18243a;stroke:#7085a5;stroke-width:1.2}.noteT{font:12px system-ui,sans-serif;fill:#d8e4f2}.legend{font:12px system-ui,sans-serif;fill:#c7d5e9}</style>
+  </defs>
+  <rect width="1600" height="1110" fill="url(#bg)"/>
+  <text x="55" y="58" class="title">NZB Monkey Service — architecture &amp; delivery path</text>
+  <text x="55" y="84" class="sub">Solid arrows: runtime requests and artifacts · dashed violet arrows: build-time source relationship · no credentials or deployment addresses shown</text>
+  <rect x="1240" y="42" width="300" height="55" rx="10" class="note"/><text x="1260" y="66" class="legend">Default extension mode: <tspan fill="#61dafb" font-weight="700">direct</tspan></text><text x="1260" y="85" class="legend">Abort → cancel · errors ≠ empty result</text>
+
+  <rect x="45" y="125" width="425" height="590" rx="16" class="pkg"/><text x="70" y="154" class="pkgTitle">BROWSER</text>
+  <g filter="url(#shadow)"><rect x="75" y="180" width="170" height="80" rx="11" class="cardMuted"/><text x="95" y="211" class="h">NZBLNK source</text><text x="95" y="233" class="t">page / browser link</text>
+  <rect x="270" y="180" width="170" height="80" rx="11" class="card"/><text x="291" y="211" class="h">NZBDonkey</text><text x="291" y="233" class="t">extension</text>
+  <rect x="75" y="330" width="365" height="110" rx="11" class="card"/><text x="97" y="359" class="h">Extension routing modes</text><text x="97" y="384" class="t">disabled — no interception</text><text x="97" y="405" class="t">direct (default) — normal engine route</text><text x="97" y="426" class="t">search-engines-first — normal engines first</text>
+  <rect x="75" y="510" width="170" height="82" rx="11" class="cardGreen"/><text x="96" y="542" class="h">Normal engines</text><text x="96" y="564" class="t">search results</text>
+  <rect x="270" y="510" width="170" height="82" rx="11" class="cardGreen"/><text x="290" y="542" class="h">Browser target</text><text x="290" y="564" class="t">usable NZB result</text>
+  <rect x="75" y="630" width="365" height="58" rx="11" class="cardMuted"/><text x="96" y="655" class="h">Extension settings</text><text x="96" y="676" class="t">service endpoint + token (separate from Web UI)</text></g>
+  <path d="M245 220H270" class="flow"/><text x="174" y="207" class="label">full NZBLNK</text>
+  <path d="M355 260V330" class="flow"/><path d="M160 440V510" class="flow"/><path d="M245 551H270" class="flow"/><text x="253" y="538" class="label">usable</text>
+
+  <rect x="510" y="125" width="520" height="590" rx="16" class="pkg"/><text x="535" y="154" class="pkgTitle">NZB MONKEY SERVICE · PYTHON</text>
+  <g filter="url(#shadow)"><rect x="540" y="180" width="205" height="86" rx="11" class="card"/><text x="561" y="211" class="h">Web UI</text><text x="561" y="233" class="t">auth · status · settings · logs</text><text x="561" y="252" class="small">authenticated browser API</text>
+  <rect x="785" y="180" width="210" height="86" rx="11" class="card"/><text x="807" y="211" class="h">Bearer API</text><text x="807" y="233" class="t">POST /api/queue</text><text x="807" y="252" class="small">full link accepted durably</text>
+  <rect x="540" y="335" width="205" height="90" rx="11" class="cardPurple"/><text x="560" y="367" class="h">SQLite queue</text><text x="560" y="389" class="t">link, state, run history</text><text x="560" y="408" class="small">private persistent data</text>
+  <rect x="785" y="335" width="210" height="90" rx="11" class="card"/><text x="806" y="367" class="h">Single worker</text><text x="806" y="389" class="t">claim · snapshots · state</text><text x="806" y="408" class="small">one search at a time</text>
+  <rect x="540" y="505" width="205" height="88" rx="11" class="cardGold"/><text x="560" y="537" class="h">Durable output</text><text x="560" y="559" class="t">generated NZB artifact</text><text x="560" y="578" class="small">kept for delivery recovery</text>
+  <rect x="785" y="505" width="210" height="88" rx="11" class="cardGold"/><text x="806" y="537" class="h">SAB delivery retry</text><text x="806" y="559" class="t">confirmed submission only</text><text x="806" y="578" class="small">ambiguous → needs review</text>
+  <rect x="540" y="630" width="455" height="58" rx="11" class="note"/><text x="560" y="655" class="noteT">No usable engine result → authenticated POST → durable commit → accepted response.</text><text x="560" y="676" class="noteT">The extension stops after acceptance; the service owns SAB delivery.</text></g>
+  <path d="M745 223H785" class="flow"/><path d="M890 266V335" class="flow"/><path d="M785 380H745" class="flow"/><path d="M642 425V505" class="flow"/><path d="M745 549H785" class="flow"/><path d="M890 505V425" class="flow"/>
+
+  <rect x="1070" y="125" width="485" height="590" rx="16" class="pkg"/><text x="1095" y="154" class="pkgTitle">SEARCH EXECUTION &amp; DELIVERY</text>
+  <g filter="url(#shadow)"><rect x="1100" y="180" width="190" height="102" rx="11" class="cardGreen"/><text x="1120" y="211" class="h">Indexer-first</text><text x="1120" y="233" class="t">optional separate setting</text><text x="1120" y="253" class="small">selected engines, bounded</text><text x="1120" y="270" class="small">hit short-circuits</text>
+  <rect x="1330" y="180" width="190" height="102" rx="11" class="cardGreen"/><text x="1351" y="211" class="h">Go directsearch</text><text x="1351" y="233" class="t">local binary in image</text><text x="1351" y="253" class="small">NNTP direct query</text><text x="1351" y="270" class="small">clean-empty fallback only</text>
+  <rect x="1330" y="355" width="190" height="74" rx="11" class="cardMuted"/><text x="1351" y="387" class="h">NNTP provider</text><text x="1351" y="409" class="t">headers / articles</text>
+  <rect x="1100" y="505" width="190" height="85" rx="11" class="cardGold"/><text x="1120" y="537" class="h">SABnzbd</text><text x="1120" y="559" class="t">receives generated NZB</text><text x="1120" y="578" class="small">delivery confirmation</text>
+  <rect x="1330" y="505" width="190" height="85" rx="11" class="note"/><text x="1350" y="535" class="noteT">Empty direct scan only:</text><text x="1350" y="555" class="noteT">one preceding-day retry</text><text x="1350" y="574" class="noteT">all other failures stop</text></g>
+  <path d="M1290 231H1330" class="flow"/><text x="1297" y="216" class="label">no hit/error</text><path d="M1425 282V355" class="flow"/><path d="M1425 429V505H1290" class="flow"/>
+
+  <path d="M440 385V300H890V266" class="flow"/><text x="515" y="289" class="label">no usable result · Bearer · full NZBLNK</text>
+  <path d="M995 380H1100" class="flow"/><text x="1015" y="367" class="label">optional</text><path d="M995 405H1330" class="flow"/><text x="1110" y="423" class="label">direct fallback / default</text>
+  <path d="M1195 282V505" class="flow"/><text x="1206" y="470" class="label">fresh NZB</text>
+
+  <rect x="45" y="765" width="1510" height="285" rx="16" class="pkg"/><text x="70" y="794" class="pkgTitle">BUILD-TIME INPUTS (DISTINCT FROM RUNTIME SERVICE RELATIONSHIPS)</text>
+  <g filter="url(#shadow)"><rect x="85" y="830" width="250" height="105" rx="11" class="cardPurple"/><text x="107" y="864" class="h">NZB Monkey Go fork</text><text x="107" y="886" class="t">monkey/ source snapshot</text><text x="107" y="907" class="small">licenses retained</text>
+  <rect x="400" y="830" width="250" height="105" rx="11" class="cardPurple"/><text x="422" y="864" class="h">Bundled local libraries</text><text x="422" y="886" class="t">libs/ patched dependencies</text><text x="422" y="907" class="small">tested with the fork</text>
+  <rect x="735" y="830" width="260" height="105" rx="11" class="cardPurple"/><text x="757" y="864" class="h">Docker multi-stage build</text><text x="757" y="886" class="t">race checks + Go compilation</text><text x="757" y="907" class="small">produces one local binary</text>
+  <rect x="1080" y="830" width="255" height="105" rx="11" class="cardPurple"/><text x="1102" y="864" class="h">Go binary at runtime</text><text x="1102" y="886" class="t">invoked by Python worker</text><text x="1102" y="907" class="small">not a separate network service</text></g>
+  <path d="M335 882H400" class="build"/><path d="M650 882H735" class="build"/><path d="M995 882H1080" class="build"/>
+  <text x="85" y="990" class="sub">Extension reference: NZBDonkey commit 82b790ce4c754edbd328569932413911b3b30092 (documented mode/fallback behavior). Diagram intentionally omits secrets and internal network details.</text>
+  <text x="85" y="1016" class="small">Editable companion: docs/architecture.puml · Documentation overview: docs/architecture.md</text>
+</svg>

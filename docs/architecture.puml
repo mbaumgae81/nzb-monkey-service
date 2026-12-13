@@ -1,0 +1,141 @@
+@startuml
+' Editable source for docs/architecture.svg. Render locally, never with a public server.
+!theme plain
+skinparam backgroundColor #0B1220
+skinparam defaultFontName DejaVu Sans
+skinparam shadowing false
+skinparam componentStyle rectangle
+skinparam ArrowColor #94A3B8
+skinparam packageBorderColor #334155
+skinparam packageBackgroundColor #101A2D
+skinparam componentBackgroundColor #15243A
+skinparam componentBorderColor #61DAFB
+skinparam componentFontColor #E5EEF9
+skinparam databaseBackgroundColor #3A2A12
+skinparam databaseBorderColor #F59E0B
+skinparam databaseFontColor #FDE68A
+skinparam noteBackgroundColor #172033
+skinparam noteBorderColor #64748B
+skinparam noteFontColor #CBD5E1
+skinparam sequence {
+  ParticipantBackgroundColor #15243A
+  ParticipantBorderColor #61DAFB
+  ParticipantFontColor #E5EEF9
+  LifeLineBorderColor #64748B
+  ArrowColor #94A3B8
+  ArrowFontColor #E5EEF9
+}
+
+legend top
+  <b><color:#61DAFB>Solid</color></b> runtime request/data flow  |  <b><color:#A78BFA>Dashed</color></b> build-time source relationship
+  No credentials, URLs, or deployment addresses are represented.
+endlegend
+
+title NZB Monkey Service — component architecture
+
+package "Browser" {
+  [NZBLNK source page] as source
+  [NZBDonkey extension\nmode: disabled | direct (default) | search-engines-first] as ext
+  [Normal search engines] as engines
+  [Configured browser target] as target
+  [Extension settings\nendpoint + token] as extset
+}
+
+package "NZB Monkey Service (Python)" {
+  [Web UI\nauth · status · settings · logs] as ui
+  [Bearer API\nPOST /api/queue] as api
+  [Durable queue worker] as worker
+  database "SQLite queue\nlinks, state, run history" as db
+  [Settings + redacted logs\nprivate persistent data] as data
+  [SAB delivery retry\nimmutable generated NZB] as retry
+}
+
+package "Search execution" {
+  [Indexer-first stage\noptional, separately enabled] as indexer
+  [Go directsearch binary] as go
+  [NNTP provider] as nntp
+  folder "Generated NZB\ndurable output" as nzb
+}
+
+package "Bundled build inputs (not runtime services)" {
+  [NZB Monkey Go fork\nmonkey/] as monkey
+  [Patched local libraries\nlibs/] as libs
+  [Docker multi-stage build] as build
+}
+
+source --> ext : full NZBLNK
+ext --> engines : disabled: no interception\ndirect: normal engines
+engines --> target : usable NZB result
+ext --> api : no usable engine result\nBearer + full NZBLNK
+extset ..> ext
+ui --> api : authenticated API
+api --> db : durable acceptance\nthen 202/accepted
+api --> worker
+worker --> db : claim / state / snapshots
+worker --> indexer : if indexer-first enabled\nselected engines, bounded
+indexer --> go : no hit/error/timeout\nor setting disabled
+go --> nntp : directsearch
+nntp --> go : headers / articles
+note right of go
+Clean empty direct result only:
+retry once with d one day earlier.
+Abort cancels; errors do not mean empty.
+end note
+go --> nzb : exactly one fresh NZB
+nzb --> retry
+retry --> db : delivery state / retry schedule
+retry --> [SABnzbd] : submit generated NZB\nconfirm before completion
+
+monkey ..> build
+libs ..> build
+build ..> go : compiles binary
+worker --> go : runtime subprocess\n(local binary in image)
+
+newpage Sequence: fallback from browser engines to durable delivery
+actor User
+participant "Browser\nNZBLNK" as B
+participant "NZBDonkey extension" as E
+participant "Normal engines" as N
+participant "Python API" as A
+participant "SQLite queue" as Q
+participant "Worker" as W
+participant "Optional indexers" as I
+participant "Go directsearch" as G
+participant "SABnzbd" as S
+
+B -> E : open NZBLNK
+alt disabled
+  E -> N : do not intercept
+else direct (default)
+  E -> N : invoke normal engine route
+else search-engines-first
+  E -> N : invoke normal engines first
+end
+alt usable engine result
+  N --> E : usable NZB result
+  E -> B : configured browser target
+else no usable result
+  E -> A : POST /api/queue\nAuthorization: Bearer …\nfull NZBLNK
+  A -> Q : commit job + original link
+  A --> E : accepted after durable commit
+  W -> Q : claim job
+  opt indexer-first enabled
+    W -> I : selected free indexers, one at a time
+    alt confirmed fresh NZB
+      I --> W : generated NZB
+    else no hit / error / timeout
+      I --> W : continue to directsearch
+    end
+  end
+  W -> G : directsearch
+  alt clean empty result only
+    W -> G : once more with preceding-day d
+  else abort or operational error
+    G --> W : cancelled / failed (no empty fallback)
+  end
+  G --> W : exactly one generated NZB
+  W -> S : submit durable NZB
+  S --> W : confirmed acceptance
+  W -> Q : submitted state
+end
+@enduml

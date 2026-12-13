@@ -10,6 +10,8 @@ Zusammengehörige Projekte:
 
 Der Docker-Build verwendet die geprüften Quellen unter `monkey/` und `libs/`. Original-Lizenzen bleiben bei den Komponenten erhalten. `data/`, echte Zugangsdaten und Laufzeitdaten gehören nicht ins Repository.
 
+**Architekturdiagramm: [docs/architecture.svg](docs/architecture.svg)** — mit editierbarer [PlantUML-Quelle](docs/architecture.puml) und [Ablaufdokumentation](docs/architecture.md). Es zeigt Browser-/Extension-Routen, die dauerhafte Queue, optionales Indexer-first, Directsearch, SABnzbd-Zustellung sowie die getrennten Build- und Laufzeitbeziehungen.
+
 **Aktuelle Betriebsdokumentation: [SERVICE.md](SERVICE.md).** Weitere Änderungen: [Indexer-first](INDEXER-FIRST.md), [Zustellqueue](DELIVERY-QUEUE.md), [Fallback](SEARCH-FALLBACK.md), [Parameter](SEARCH-PARAMETERS.md), [Suchzeiten](SEARCH-TIMING.md), [Herkunft](UPSTREAM.md).
 
 **Die nachfolgenden Abschnitte sind ausschließlich historische Dokumentation des ersten Prototyps.** Insbesondere Aussagen zu fehlender Integration, 900-Sekunden-Limit, verworfenen Logs, directsearch-only und Browser-Speicherung sind nicht der aktuelle Stand. Aktuell beträgt das Suchlimit zwölf Stunden pro Versuch; validierte Tokens werden im origin-gebundenen Local Storage gespeichert. Die Erweiterung benötigt eine separate Token-Konfiguration. Der Standard-Compose bindet an Loopback; `compose.production.yaml` ist installationsspezifisch.
