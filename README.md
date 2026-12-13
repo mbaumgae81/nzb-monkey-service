@@ -1,5 +1,7 @@
 # NZB Monkey Service
 
+**Geprüfte deutschsprachige Docker-Installation:** [INSTALLATION.DE.md](INSTALLATION.DE.md). Sie enthält Voraussetzungen, sichere Standardbindung, Token-/Browser- und Erweiterungskonfiguration, Backup/Update/Rollback sowie ausdrückliche Urheber- und Lizenzhinweise.
+
 ## Aktueller Stand
 
 Docker-Service mit deutscher Oberfläche, persistenter SABnzbd-Queue, NZBDonkey-Integration, Fortschrittsanzeige, Suchzeiten, bereinigten Parameter-Snapshots und Logs. Optional werden freie Indexer vor Directsearch abgefragt; nach sauber leerer Directsearch gibt es einen einmaligen Vortag-Fallback. Erzeugte NZBs bleiben für sichere Zustellwiederholungen gespeichert.
