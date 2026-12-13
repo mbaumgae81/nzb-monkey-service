@@ -1,0 +1,23 @@
+name: Test and build
+on:
+  push:
+    branches: [main]
+  pull_request:
+permissions:
+  contents: read
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: '3.14'
+      - name: Python tests
+        run: python3 -m unittest discover -s tests -v
+      - name: Python syntax
+        run: python3 -m compileall -q .
+      - name: Shell syntax
+        run: sh -n entrypoint.sh
+      - name: Build including Go race regression tests
+        run: docker build -t nzb-monkey-service:ci .

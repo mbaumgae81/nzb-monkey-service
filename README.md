@@ -1,6 +1,22 @@
 # NZB Monkey Service
 
-Aktuelle Betriebsdokumentation: [SERVICE.md](SERVICE.md). Die nachfolgende ursprüngliche Adapterbeschreibung ist historisch; Queue, SABnzbd und persistente Logs wurden inzwischen ergänzt.
+## Aktueller Stand
+
+Docker-Service mit deutscher Oberfläche, persistenter SABnzbd-Queue, NZBDonkey-Integration, Fortschrittsanzeige, Suchzeiten, bereinigten Parameter-Snapshots und Logs. Optional werden freie Indexer vor Directsearch abgefragt; nach sauber leerer Directsearch gibt es einen einmaligen Vortag-Fallback. Erzeugte NZBs bleiben für sichere Zustellwiederholungen gespeichert.
+
+Zusammengehörige Projekte:
+- [Monkey-Go-Fork](https://github.com/mbaumgae81/nzb-monkey-go)
+- [NZBDonkey-Fork](https://github.com/mbaumgae81/NZBDonkey)
+
+Der Docker-Build verwendet die geprüften Quellen unter `monkey/` und `libs/`. Original-Lizenzen bleiben bei den Komponenten erhalten. `data/`, echte Zugangsdaten und Laufzeitdaten gehören nicht ins Repository.
+
+**Aktuelle Betriebsdokumentation: [SERVICE.md](SERVICE.md).** Weitere Änderungen: [Indexer-first](INDEXER-FIRST.md), [Zustellqueue](DELIVERY-QUEUE.md), [Fallback](SEARCH-FALLBACK.md), [Parameter](SEARCH-PARAMETERS.md), [Suchzeiten](SEARCH-TIMING.md), [Herkunft](UPSTREAM.md).
+
+**Die nachfolgenden Abschnitte sind ausschließlich historische Dokumentation des ersten Prototyps.** Insbesondere Aussagen zu fehlender Integration, 900-Sekunden-Limit, verworfenen Logs, directsearch-only und Browser-Speicherung sind nicht der aktuelle Stand. Aktuell beträgt das Suchlimit zwölf Stunden pro Versuch; validierte Tokens werden im origin-gebundenen Local Storage gespeichert. Die Erweiterung benötigt eine separate Token-Konfiguration. Der Standard-Compose bindet an Loopback; `compose.production.yaml` ist installationsspezifisch.
+
+---
+
+## Historische Adapterbeschreibung
 
 Kleiner, deutschsprachiger HTTP-Adapter für [Tensai75/nzb-monkey-go](https://github.com/Tensai75/nzb-monkey-go), gebaut aus dem fest gepinnten Upstream-Commit `149551416b1c7f87f3a7d456ba33dcaf71072f47`.
 
