@@ -17,8 +17,12 @@ class UiSemanticsTests(unittest.TestCase):
     def test_dashboard_actions_have_semantic_classes_and_mobile_scroll(self):
         source = (ROOT / 'dashboard_ui.py').read_text()
         self.assertIn("b.className=action==='delete'?'action-danger':'action-secondary'", source)
-        self.assertIn('.queue-actions{display:flex;flex-wrap:wrap;gap:.5rem', source)
+        self.assertIn('.queue-actions{display:grid;gap:.5rem;min-width:13rem}', source)
         self.assertIn('#qtable-wrap{overflow-x:auto', source)
+        self.assertIn('#qtable{width:100%;min-width:80rem', source)
+        self.assertIn('td:nth-child(3),td:nth-child(4),td:nth-child(5){white-space:nowrap', source)
+        self.assertIn('aria-label="Warteschlange horizontal scrollbar"', source)
+        self.assertIn('setActiveTab(which)', source)
         self.assertIn('class=current-job', source)
 
     def test_queue_settings_are_secondary_to_enqueue(self):
